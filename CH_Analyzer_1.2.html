@@ -1,0 +1,578 @@
+<!DOCTYPE html>
+<html lang="zh-HK" class="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Chiller Plant 出水溫度及冷水機狀態分析工具</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: { extend: {} }
+        }
+    </script>
+    
+    <!-- 載入第三方資源 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/date-fns"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/hammer.js/2.0.8/hammer.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-zoom@2.0.1/dist/chartjs-plugin-zoom.min.js"></script>
+
+    <style>
+        /* 簡單的美化滾動條 */
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+        .dark ::-webkit-scrollbar-thumb { background: #475569; }
+        input[type="date"]::-webkit-calendar-picker-indicator {
+            filter: invert(0.5);
+        }
+    </style>
+</head>
+<body class="bg-gray-50 text-gray-800 dark:bg-gray-900 dark:text-gray-200 transition-colors duration-200">
+
+    <div class="container mx-auto p-4 max-w-7xl">
+        <!-- 頁首 -->
+        <div class="flex justify-between items-center mb-6">
+            <h1 class="text-2xl font-bold text-blue-600 dark:text-blue-400">❄️ Chiller Plant 出水溫度分析工具</h1>
+            <button id="themeToggle" class="px-4 py-2 bg-gray-200 dark:bg-gray-700 rounded-lg shadow hover:bg-gray-300 dark:hover:bg-gray-600 transition">
+                切換深色/淺色模式
+            </button>
+        </div>
+
+        <!-- 控制面板區塊 -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
+            
+            <!-- 檔案上傳區 -->
+            <div class="bg-white dark:bg-gray-800 p-5 rounded-xl shadow-md border border-gray-100 dark:border-gray-700">
+                <h2 class="text-lg font-semibold mb-4 border-b pb-2 dark:border-gray-600">📂 匯入 CSV 數據</h2>
+                
+                <div class="mb-4">
+                    <label class="block text-sm font-medium mb-1">1. 主數據 (CH. WTR HEADER SUPPLY TEMP)</label>
+                    <input type="file" id="mainFileInput" accept=".csv" class="block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-sm file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100 dark:file:bg-blue-900 dark:file:text-blue-200">
+                </div>
+                
+                <div>
+                    <label class="block text-sm font-medium mb-1">2. 冷水機狀態 (ALL CH. ON OFF STATUS)</label>
+                    <input type="file" id="statusFileInput" accept=".csv" class="block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-sm file:font-semibold file:bg-green-50 file:text-green-700 hover:file:bg-green-100 dark:file:bg-green-900 dark:file:text-green-200">
+                </div>
+            </div>
+
+            <!-- 日期過濾區 -->
+            <div class="bg-white dark:bg-gray-800 p-5 rounded-xl shadow-md border border-gray-100 dark:border-gray-700">
+                <h2 class="text-lg font-semibold mb-4 border-b pb-2 dark:border-gray-600">📅 日期過濾 (Filter)</h2>
+                
+                <div class="flex flex-col sm:flex-row gap-4 mb-4">
+                    <div class="flex-1">
+                        <label class="block text-sm font-medium mb-1">開始日期</label>
+                        <input type="date" id="filterStartDate" class="w-full px-3 py-2 border rounded-lg bg-gray-50 dark:bg-gray-700 dark:border-gray-600 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    </div>
+                    <div class="flex-1">
+                        <label class="block text-sm font-medium mb-1">結束日期</label>
+                        <input type="date" id="filterEndDate" class="w-full px-3 py-2 border rounded-lg bg-gray-50 dark:bg-gray-700 dark:border-gray-600 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    </div>
+                </div>
+                
+                <div class="flex gap-3 mb-4">
+                    <button id="applyFilterBtn" class="flex-1 bg-blue-600 hover:bg-blue-700 text-white py-2 rounded-lg transition font-medium">套用範圍</button>
+                    <button id="clearFilterBtn" class="flex-1 bg-gray-400 hover:bg-gray-500 text-white py-2 rounded-lg transition font-medium">顯示全部</button>
+                </div>
+
+                <!-- 新增：快速選擇範圍按鈕 -->
+                <div class="border-t dark:border-gray-600 pt-4">
+                    <label class="block text-sm font-medium mb-2 text-gray-600 dark:text-gray-400">快速選擇範圍 (以最新數據推算)</label>
+                    <div class="flex flex-wrap gap-2">
+                        <button class="range-btn bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 border border-gray-200 dark:border-gray-600 px-3 py-1 rounded shadow-sm text-sm transition" data-months="1">1個月</button>
+                        <button class="range-btn bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 border border-gray-200 dark:border-gray-600 px-3 py-1 rounded shadow-sm text-sm transition" data-months="3">3個月</button>
+                        <button class="range-btn bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 border border-gray-200 dark:border-gray-600 px-3 py-1 rounded shadow-sm text-sm transition" data-months="6">半年</button>
+                        <button class="range-btn bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 border border-gray-200 dark:border-gray-600 px-3 py-1 rounded shadow-sm text-sm transition" data-months="12">1年</button>
+                        <button class="range-btn bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 border border-gray-200 dark:border-gray-600 px-3 py-1 rounded shadow-sm text-sm transition" data-months="36">3年</button>
+                        <button class="range-btn bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 border border-gray-200 dark:border-gray-600 px-3 py-1 rounded shadow-sm text-sm transition" data-months="ALL">全部</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 統計數據卡片 -->
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+            <div class="bg-white dark:bg-gray-800 p-4 rounded-xl shadow border-l-4 border-blue-500 text-center">
+                <p class="text-sm text-gray-500 dark:text-gray-400">平均出水溫度 <span class="text-xs text-blue-500 block">(僅開機時段)</span></p>
+                <p id="statAvg" class="text-2xl font-bold mt-1">-</p>
+            </div>
+            <div class="bg-white dark:bg-gray-800 p-4 rounded-xl shadow border-l-4 border-red-500 text-center">
+                <p class="text-sm text-gray-500 dark:text-gray-400">最高出水溫度 <span class="text-xs text-red-500 block">(僅開機時段)</span></p>
+                <p id="statMax" class="text-2xl font-bold mt-1">-</p>
+            </div>
+            <div class="bg-white dark:bg-gray-800 p-4 rounded-xl shadow border-l-4 border-green-500 text-center">
+                <p class="text-sm text-gray-500 dark:text-gray-400">最低出水溫度 <span class="text-xs text-green-500 block">(僅開機時段)</span></p>
+                <p id="statMin" class="text-2xl font-bold mt-1">-</p>
+            </div>
+            <div class="bg-white dark:bg-gray-800 p-4 rounded-xl shadow border-l-4 border-purple-500 text-center">
+                <p class="text-sm text-gray-500 dark:text-gray-400">有效數據點數量 <span class="text-xs text-purple-500 block">(僅開機時段)</span></p>
+                <p id="statCount" class="text-2xl font-bold mt-1">0</p>
+            </div>
+        </div>
+
+        <!-- 圖表區 -->
+        <div class="bg-white dark:bg-gray-800 p-5 rounded-xl shadow-md border border-gray-100 dark:border-gray-700">
+            <div class="flex justify-between items-center mb-4">
+                <h2 class="text-lg font-semibold">📈 溫度與冷水機狀態趨勢圖</h2>
+                <div class="flex gap-2">
+                    <button id="exportPngBtn" class="text-xs bg-indigo-100 dark:bg-indigo-900 text-indigo-700 dark:text-indigo-200 hover:bg-indigo-200 dark:hover:bg-indigo-800 px-3 py-1 rounded transition flex items-center font-medium">
+                        📷 下載 PNG
+                    </button>
+                    <button id="resetZoomBtn" class="text-xs bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600 px-3 py-1 rounded transition">
+                        重置縮放 (Reset Zoom)
+                    </button>
+                </div>
+            </div>
+            <div class="relative w-full" style="height: 550px;">
+                <canvas id="myChart"></canvas>
+            </div>
+            <p class="text-xs text-gray-400 mt-2 text-center">提示：可以在圖表上使用滾輪放大縮小 (Zoom)，或者滑鼠拖拽平移 (Pan)。</p>
+        </div>
+
+    </div>
+
+    <script>
+        // 全域變數
+        let mainRawData = []; 
+        let rawStatusTimeline = []; 
+        let myChart = null;
+
+        let globalStartDateMs = null;
+        let globalEndDateMs = null;
+
+        // 註冊 Chart.js 背景顏色外掛 (為了解決下載 PNG 透明背景問題)
+        const customCanvasBackgroundColor = {
+            id: 'customCanvasBackgroundColor',
+            beforeDraw: (chart, args, options) => {
+                const {ctx} = chart;
+                ctx.save();
+                ctx.globalCompositeOperation = 'destination-over';
+                ctx.fillStyle = options.color || '#ffffff';
+                ctx.fillRect(0, 0, chart.width, chart.height);
+                ctx.restore();
+            }
+        };
+        Chart.register(customCanvasBackgroundColor);
+
+        // 自訂日期解析函數 (兼容 DD/MM/YYYY hh:mm:ss AM/PM CST 格式)
+        function parseCustomDate(dateStr) {
+            if (!dateStr) return null;
+            // 清理 CST 等後綴
+            dateStr = dateStr.replace(' CST', '').trim();
+
+            if (dateStr.includes('/')) {
+                const parts = dateStr.split(' ');
+                const dateParts = parts[0].split('/');
+                if (dateParts.length === 3) {
+                    const day = parseInt(dateParts[0], 10);
+                    const month = parseInt(dateParts[1], 10) - 1; // JS 月份是 0-11
+                    const year = parseInt(dateParts[2], 10);
+
+                    if (parts.length > 1) {
+                        const timeParts = parts[1].split(':');
+                        let hours = parseInt(timeParts[0], 10) || 0;
+                        const minutes = parseInt(timeParts[1], 10) || 0;
+                        const seconds = timeParts.length > 2 ? parseInt(timeParts[2], 10) : 0;
+
+                        const ampm = parts.length > 2 ? parts[2].toUpperCase() : '';
+                        if (ampm === 'PM' && hours < 12) hours += 12;
+                        if (ampm === 'AM' && hours === 12) hours = 0;
+
+                        return new Date(year, month, day, hours, minutes, seconds).getTime();
+                    } else {
+                        return new Date(year, month, day).getTime();
+                    }
+                }
+            }
+            return new Date(dateStr).getTime();
+        }
+
+        // 處理主數據 CSV (出水溫度)
+        function processMainData(data) {
+            mainRawData = [];
+            data.forEach(row => {
+                let ms = parseCustomDate(row['Date']);
+                let val = parseFloat(row['Value']);
+                // 剔除小於 0 或大於 40 的極端數值
+                if (ms && !isNaN(ms) && !isNaN(val) && val >= 0 && val <= 40) {
+                    mainRawData.push({ time: ms, temp: val });
+                }
+            });
+            mainRawData.sort((a, b) => a.time - b.time);
+        }
+
+        // 處理狀態數據 CSV (冷水機 ON/OFF)
+        function processStatusData(data) {
+            let accStates = Array(9).fill(false); // ACC_01 至 ACC_09
+            let timeline = [];
+
+            // 先解析時間並排序
+            data.forEach(row => {
+                row._ms = parseCustomDate(row['Time']);
+            });
+            data.sort((a, b) => (a._ms || 0) - (b._ms || 0));
+
+            data.forEach(row => {
+                let ms = row._ms;
+                if (!ms || isNaN(ms)) return;
+
+                let changed = false;
+                for (let i = 1; i <= 9; i++) {
+                    let colName = `ACC_0${i}_ON/OFF STATUS`;
+                    let val = row[colName];
+                    if (val) {
+                        val = val.trim().toUpperCase();
+                        if (val === 'ON') {
+                            accStates[i-1] = true;
+                            changed = true;
+                        } else if (val === 'OFF') {
+                            accStates[i-1] = false;
+                            changed = true;
+                        }
+                    }
+                }
+                
+                if (changed) {
+                    // 只要有任何一部機著咗，整個 Plant 狀態就係 ON (1)
+                    let isPlantOn = accStates.some(s => s) ? 1 : 0;
+                    timeline.push({ time: ms, count: isPlantOn });
+                }
+            });
+
+            rawStatusTimeline = timeline;
+        }
+
+        // 取得特定時間的 Plant 狀態
+        function getPlantStatusAt(targetMs) {
+            if (rawStatusTimeline.length === 0) return 1; // 如果未上傳狀態 CSV，預設為全部 ON 方便計數
+            
+            if (targetMs < rawStatusTimeline[0].time) {
+                // 如果早過第一筆紀錄，假設為相反狀態（因為第一筆紀錄通常係狀態變更）
+                return rawStatusTimeline[0].count === 1 ? 0 : 1; 
+            }
+
+            let left = 0;
+            let right = rawStatusTimeline.length - 1;
+            let status = 0;
+
+            // 二分搜尋找最接近且小於等於 targetMs 的狀態
+            while (left <= right) {
+                let mid = Math.floor((left + right) / 2);
+                if (rawStatusTimeline[mid].time === targetMs) {
+                    return rawStatusTimeline[mid].count;
+                } else if (rawStatusTimeline[mid].time < targetMs) {
+                    status = rawStatusTimeline[mid].count;
+                    left = mid + 1;
+                } else {
+                    right = mid - 1;
+                }
+            }
+            return status;
+        }
+
+        // 更新畫面與圖表
+        function updateView() {
+            // 過濾溫度數據
+            let filteredMain = mainRawData;
+            if (globalStartDateMs) filteredMain = filteredMain.filter(d => d.time >= globalStartDateMs);
+            if (globalEndDateMs)   filteredMain = filteredMain.filter(d => d.time <= globalEndDateMs);
+
+            // 更新統計卡片 (只計算 Plant 狀態為 ON 的數據)
+            let tempSum = 0, maxTemp = -Infinity, minTemp = Infinity;
+            let validCount = 0;
+
+            filteredMain.forEach(d => {
+                let isOn = getPlantStatusAt(d.time) === 1;
+
+                if (isOn) {
+                    tempSum += d.temp;
+                    if (d.temp > maxTemp) maxTemp = d.temp;
+                    if (d.temp < minTemp) minTemp = d.temp;
+                    validCount++;
+                }
+            });
+
+            document.getElementById('statCount').innerText = validCount.toLocaleString();
+            if (validCount > 0) {
+                document.getElementById('statAvg').innerText = (tempSum / validCount).toFixed(2) + ' °C';
+                document.getElementById('statMax').innerText = maxTemp.toFixed(2) + ' °C';
+                document.getElementById('statMin').innerText = minTemp.toFixed(2) + ' °C';
+            } else {
+                document.getElementById('statAvg').innerText = '-';
+                document.getElementById('statMax').innerText = '-';
+                document.getElementById('statMin').innerText = '-';
+            }
+
+            // 處理狀態階梯圖的邊界點 (確保圖表開頭同結尾有線連住)
+            let activeStatus = [];
+            if (rawStatusTimeline.length > 0) {
+                let startMs = globalStartDateMs || (filteredMain.length > 0 ? filteredMain[0].time : rawStatusTimeline[0].time);
+                let endMs = globalEndDateMs || (filteredMain.length > 0 ? filteredMain[filteredMain.length - 1].time : rawStatusTimeline[rawStatusTimeline.length - 1].time);
+
+                // 搵範圍開始前嘅最後一個狀態
+                let stateBefore = rawStatusTimeline.slice().reverse().find(d => d.time <= startMs);
+                if (stateBefore) activeStatus.push({ x: startMs, y: stateBefore.count });
+
+                // 加入範圍內嘅狀態變更
+                rawStatusTimeline.forEach(d => {
+                    if (d.time > startMs && d.time <= endMs) {
+                        activeStatus.push({ x: d.time, y: d.count });
+                    }
+                });
+
+                // 補上最後結尾點拉平條線
+                let stateAfter = rawStatusTimeline.slice().reverse().find(d => d.time <= endMs);
+                if (stateAfter && activeStatus.length > 0 && activeStatus[activeStatus.length-1].x !== endMs) {
+                    activeStatus.push({ x: endMs, y: stateAfter.count });
+                }
+            }
+
+            drawChart(filteredMain, activeStatus);
+        }
+
+        // 畫 Chart.js 圖表
+        function drawChart(mainData, statusData) {
+            const ctx = document.getElementById('myChart').getContext('2d');
+            
+            if (myChart) {
+                myChart.destroy();
+            }
+
+            const isDark = document.documentElement.classList.contains('dark');
+            const gridColor = isDark ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.1)';
+            const textColor = isDark ? '#cbd5e1' : '#475569';
+            const bgColor = isDark ? '#1f2937' : '#ffffff'; // Chart 背景顏色
+
+            myChart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    datasets: [
+                        {
+                            label: '出水溫度 (°C)',
+                            data: mainData.map(d => ({ x: d.time, y: d.temp })),
+                            borderColor: '#3b82f6', // blue-500
+                            backgroundColor: 'rgba(59, 130, 246, 0.1)',
+                            yAxisID: 'y',
+                            borderWidth: 2,
+                            pointRadius: 0,
+                            tension: 0.1
+                        },
+                        {
+                            label: '冷水機運行狀態 (ON/OFF)',
+                            data: statusData,
+                            borderColor: '#ef4444', // red-500
+                            backgroundColor: 'rgba(239, 68, 68, 0.1)',
+                            yAxisID: 'y1',
+                            borderWidth: 2,
+                            pointRadius: 0,
+                            stepped: 'before' // 階梯圖呈現狀態
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: {
+                        mode: 'index',
+                        intersect: false,
+                    },
+                    scales: {
+                        x: {
+                            type: 'time',
+                            time: {
+                                displayFormats: {
+                                    hour: 'MM-dd HH:mm',
+                                    day: 'MM-dd'
+                                }
+                            },
+                            ticks: { color: textColor },
+                            grid: { color: gridColor },
+                            title: { display: true, text: '時間', color: textColor }
+                        },
+                        y: {
+                            type: 'linear',
+                            display: true,
+                            position: 'left',
+                            ticks: { color: textColor },
+                            grid: { color: gridColor },
+                            title: { display: true, text: '溫度 (°C)', color: textColor }
+                        },
+                        y1: {
+                            type: 'linear',
+                            display: true,
+                            position: 'right',
+                            min: 0,
+                            max: 1.2, // 加少少 padding，因為 ON 係 1
+                            ticks: { 
+                                color: textColor,
+                                stepSize: 1,
+                                callback: function(value) {
+                                    if (value === 1) return 'ON';
+                                    if (value === 0) return 'OFF';
+                                    return '';
+                                }
+                            },
+                            grid: { drawOnChartArea: false }, // 避免網格線重疊
+                            title: { display: true, text: 'Plant 狀態', color: textColor }
+                        }
+                    },
+                    plugins: {
+                        customCanvasBackgroundColor: {
+                            color: bgColor,
+                        },
+                        legend: { labels: { color: textColor } },
+                        zoom: {
+                            zoom: {
+                                wheel: { enabled: true },
+                                pinch: { enabled: true },
+                                mode: 'x',
+                            },
+                            pan: {
+                                enabled: true,
+                                mode: 'x',
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        // 初始化所有事件
+        function init() {
+            // 深色模式切換
+            document.getElementById('themeToggle').addEventListener('click', () => {
+                document.documentElement.classList.toggle('dark');
+                if (mainRawData.length > 0) updateView(); // 重新畫圖以更新顏色
+            });
+
+            // 處理主數據上傳 (加入自動尋找表頭功能)
+            document.getElementById('mainFileInput').addEventListener('change', function(e) {
+                const file = e.target.files[0];
+                if (!file) return;
+
+                const reader = new FileReader();
+                reader.onload = function(evt) {
+                    let csvText = evt.target.result;
+                    let lines = csvText.split(/\r?\n/);
+                    // 尋找包含 Date 欄位的真正表頭行
+                    let headerIndex = lines.findIndex(line => line.toLowerCase().startsWith('date'));
+                    if (headerIndex > -1) {
+                        csvText = lines.slice(headerIndex).join('\n');
+                    }
+
+                    Papa.parse(csvText, {
+                        header: true,
+                        skipEmptyLines: true,
+                        complete: function(results) {
+                            processMainData(results.data);
+                            updateView();
+                        }
+                    });
+                };
+                reader.readAsText(file);
+            });
+
+            // 處理狀態數據上傳
+            document.getElementById('statusFileInput').addEventListener('change', function(e) {
+                const file = e.target.files[0];
+                if (!file) return;
+                
+                Papa.parse(file, {
+                    header: true,
+                    skipEmptyLines: true,
+                    complete: function(results) {
+                        processStatusData(results.data);
+                        updateView();
+                    }
+                });
+            });
+
+            // 日期過濾按鈕
+            document.getElementById('applyFilterBtn').addEventListener('click', () => {
+                const startVal = document.getElementById('filterStartDate').value;
+                const endVal = document.getElementById('filterEndDate').value;
+                
+                globalStartDateMs = startVal ? new Date(startVal + 'T00:00:00').getTime() : null;
+                globalEndDateMs = endVal ? new Date(endVal + 'T23:59:59').getTime() : null;
+                
+                updateView();
+            });
+
+            // 清除過濾
+            document.getElementById('clearFilterBtn').addEventListener('click', () => {
+                document.getElementById('filterStartDate').value = '';
+                document.getElementById('filterEndDate').value = '';
+                globalStartDateMs = null;
+                globalEndDateMs = null;
+                updateView();
+            });
+
+            // 圖表重置縮放
+            document.getElementById('resetZoomBtn').addEventListener('click', () => {
+                if (myChart) myChart.resetZoom();
+            });
+
+            // 處理快速範圍選擇
+            document.querySelectorAll('.range-btn').forEach(btn => {
+                btn.addEventListener('click', (e) => {
+                    if (mainRawData.length === 0) {
+                        alert('請先匯入主數據 (出水溫度)！');
+                        return;
+                    }
+
+                    const months = e.target.getAttribute('data-months');
+                    const latestDataTime = mainRawData[mainRawData.length - 1].time; // 用數據中最新嘅時間做基準
+                    
+                    if (months === 'ALL') {
+                        globalStartDateMs = null;
+                        globalEndDateMs = null;
+                        document.getElementById('filterStartDate').value = '';
+                        document.getElementById('filterEndDate').value = '';
+                    } else {
+                        const endDate = new Date(latestDataTime);
+                        const startDate = new Date(latestDataTime);
+                        startDate.setMonth(startDate.getMonth() - parseInt(months, 10));
+
+                        globalStartDateMs = startDate.getTime();
+                        globalEndDateMs = endDate.getTime();
+
+                        // 更新 HTML input 顯示
+                        const formatYMD = (dateObj) => {
+                            const y = dateObj.getFullYear();
+                            const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+                            const d = String(dateObj.getDate()).padStart(2, '0');
+                            return `${y}-${m}-${d}`;
+                        };
+                        
+                        document.getElementById('filterStartDate').value = formatYMD(startDate);
+                        document.getElementById('filterEndDate').value = formatYMD(endDate);
+                    }
+
+                    updateView();
+                });
+            });
+
+            // 下載 PNG 功能
+            document.getElementById('exportPngBtn').addEventListener('click', () => {
+                if (!myChart) {
+                    alert('未有圖表可以下載！');
+                    return;
+                }
+                const link = document.createElement('a');
+                link.download = 'Chiller_Plant_Chart.png';
+                link.href = myChart.canvas.toDataURL('image/png', 1.0);
+                link.click();
+            });
+        }
+
+        window.addEventListener('DOMContentLoaded', init);
+    </script>
+</body>
+</html>
